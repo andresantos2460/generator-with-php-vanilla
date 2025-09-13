@@ -1,56 +1,66 @@
 <?php
+$cookieParams = [
+    'lifetime' => 0,
+    'path'     => '/',
+    'domain'   => $_SERVER['HTTP_HOST'],
+    'secure'   => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+    'httponly' => true,
+    'samesite' => 'Strict',
+];
+session_set_cookie_params($cookieParams);
 session_start();
+
 require 'db_connection.php';
-if (isset($_SESSION["user_id"])){
+
+if (!empty($_SESSION["user_id"])) {
     header('location:index.php');
     exit();
 }
 
-if (!isset($_SESSION['csrf_token'])) {
+if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); 
 }
-/* login process */
+
 $errorMessage = "";
 $successMessage = "";
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!hash_equals($_SESSION['csrf_token'], $_POST['token'] ?? '')) {
+        $errorMessage = "Invalid request.";
+    } else {
+        // rotate CSRF token after use
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); 
 
-    if($_POST['token']!=$_SESSION['csrf_token']){
-        $errorMessage = "os tokens nao combinam";
-        header("Location: login.php?error=" . urlencode($errorMessage));
-        exit();
-    }
-    
-    $email = $_POST['email'];
-    $password = $_POST['password'];
+        $email = trim($_POST['email'] ?? '');
+        $password = $_POST['password'] ?? '';
 
-    if (!empty($email) && !empty($password)) {
-        $sql = "SELECT id, name, password FROM user WHERE email = :email LIMIT 1";
-        $stmt = $pdo->prepare($sql);
-        $stmt->bindParam(':email', $email);
-        $stmt->execute();
+        if ($email !== '' && $password !== '') {
+            $sql = "SELECT id, name, password FROM user WHERE email = :email LIMIT 1";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute([':email' => $email]);
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        $user = $stmt->fetch(PDO::FETCH_ASSOC);
-     
-        if ($user) {
-            if (password_verify($password, $user['password'])) {
+            if ($user && password_verify($password, $user['password'])) {
+                //Regenerate session ID 
+                session_regenerate_id(true);
+
                 $_SESSION['user_id'] = $user['id']; 
                 $_SESSION['name'] = $user['name'];  
 
-                $successMessage = "Login bem-sucedido! Redirecionando...";
+                $successMessage = "Login successful! Redirecting...";
                 header('refresh:1; url=index.php');
-                exit();  
+                exit();
             } else {
-                $errorMessage = "Senha incorreta.";
+                $errorMessage = "Invalid email or password.";
+                // optional: add sleep(1); to slow brute-force
             }
         } else {
-            $errorMessage = "Usuário não encontrado.";
+            $errorMessage = "Invalid email or password.";
         }
-    } else {
-        $errorMessage = "Por favor, preencha todos os campos.";
     }
 }
 ?>
+
 <!DOCTYPE html>
 <html lang="en">
 
